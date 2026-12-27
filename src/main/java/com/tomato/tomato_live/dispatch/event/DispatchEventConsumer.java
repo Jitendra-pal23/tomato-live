@@ -33,6 +33,14 @@ public class DispatchEventConsumer {
 
         } catch (ResponseStatusException exception) {
 
+            // A 4xx means the message is outdated (the order moved on or is
+            // gone). Retrying cannot succeed, so drop it.
+            if (exception.getStatusCode().is4xxClientError()) {
+                log.warn("Dropping dispatch for order {}: {}",
+                        orderId, exception.getReason());
+                return;
+            }
+
             if (exception.getStatusCode() == HttpStatus.SERVICE_UNAVAILABLE) {
                 log.warn(
                         "No eligible riders for order {}. Waiting for a rider to come online.",
