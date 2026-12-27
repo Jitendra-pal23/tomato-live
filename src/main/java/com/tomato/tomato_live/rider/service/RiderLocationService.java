@@ -1,6 +1,7 @@
 
 package com.tomato.tomato_live.rider.service;
 
+import com.tomato.tomato_live.dispatch.service.WaitingOrderDispatchService;
 import org.springframework.data.geo.Circle;
 import org.springframework.data.geo.Distance;
 import org.springframework.data.geo.GeoResults;
@@ -8,6 +9,7 @@ import org.springframework.data.geo.GeoResult;
 import org.springframework.data.redis.connection.RedisGeoCommands;
 import org.springframework.data.geo.Point;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -22,10 +24,28 @@ public class RiderLocationService {
 
     private static final long OFFLINE_TIMEOUT_SECONDS = 60;
 
-    private final StringRedisTemplate redisTemplate;
+    private static final DefaultRedisScript<Long> ONLINE_STATUS_SCRIPT =
+            new DefaultRedisScript<>(
+                    """
+                    local wasOnline = redis.call('EXISTS', KEYS[1])
+                    redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
+                    if wasOnline == 0 then
+                        return 1
+                    else
+                        return 0
+                    end
+                    """,
+                    Long.class
+            );
 
-    public RiderLocationService(StringRedisTemplate redisTemplate) {
+    private final StringRedisTemplate redisTemplate;
+    private final WaitingOrderDispatchService waitingOrderDispatchService;
+
+    public RiderLocationService(
+            StringRedisTemplate redisTemplate,
+            WaitingOrderDispatchService waitingOrderDispatchService) {
         this.redisTemplate = redisTemplate;
+        this.waitingOrderDispatchService = waitingOrderDispatchService;
     }
 
     public void updateLocation(
@@ -39,11 +59,16 @@ public class RiderLocationService {
                 riderId.toString()
         );
 
-        redisTemplate.opsForValue().set(
-                "rider:last_seen:" + riderId,
+        Long becameOnline = redisTemplate.execute(
+                ONLINE_STATUS_SCRIPT,
+                Collections.singletonList("rider:last_seen:" + riderId),
                 Instant.now().toString(),
-                Duration.ofSeconds(OFFLINE_TIMEOUT_SECONDS)
+                String.valueOf(OFFLINE_TIMEOUT_SECONDS)
         );
+
+        if (Long.valueOf(1).equals(becameOnline)) {
+            waitingOrderDispatchService.retryWaitingOrders();
+        }
     }
 
     public List<GeoResult<RedisGeoCommands.GeoLocation<String>>> findNearbyRiders(

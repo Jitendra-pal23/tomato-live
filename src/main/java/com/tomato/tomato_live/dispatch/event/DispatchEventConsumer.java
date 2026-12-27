@@ -3,11 +3,18 @@ package com.tomato.tomato_live.dispatch.event;
 
 import com.tomato.tomato_live.dispatch.config.DispatchRabbitConfig;
 import com.tomato.tomato_live.dispatch.service.DispatchOfferService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
 
 @Component
 public class DispatchEventConsumer {
+
+    private static final Logger log =
+            LoggerFactory.getLogger(DispatchEventConsumer.class);
 
     private final DispatchOfferService dispatchOfferService;
 
@@ -19,10 +26,22 @@ public class DispatchEventConsumer {
     @RabbitListener(queues = DispatchRabbitConfig.DISPATCH_QUEUE)
     public void handleOrderReady(Long orderId) {
 
-        System.out.println(
-                "Processing dispatch for Order ID: " + orderId
-        );
+        log.info("Processing dispatch for Order ID: {}", orderId);
 
-        dispatchOfferService.createOfferForOrder(orderId);
+        try {
+            dispatchOfferService.createOfferForOrder(orderId);
+
+        } catch (ResponseStatusException exception) {
+
+            if (exception.getStatusCode() == HttpStatus.SERVICE_UNAVAILABLE) {
+                log.warn(
+                        "No eligible riders for order {}. Waiting for a rider to come online.",
+                        orderId
+                );
+                return;
+            }
+
+            throw exception;
+        }
     }
 }
