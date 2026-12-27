@@ -8,6 +8,8 @@ import com.tomato.tomato_live.order.entity.Order;
 import com.tomato.tomato_live.order.repository.OrderRepository;
 import com.tomato.tomato_live.rider.service.RiderLocationService;
 
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.data.geo.Point;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
@@ -50,7 +52,7 @@ public class OrderTrackingService {
         orderRepository.findByIdAndCustomer_Id(
                 orderId, customer.getId()
         ).orElseThrow(() ->
-                new RuntimeException("Order not found"));
+                new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
 
         SseEmitter emitter = new SseEmitter(0L);
 
@@ -93,7 +95,7 @@ public class OrderTrackingService {
         Order order = orderRepository
                 .findByIdAndCustomer_Id(orderId, customerId)
                 .orElseThrow(() ->
-                        new RuntimeException("Order not found"));
+                        new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
 
         Double riderLatitude = null;
         Double riderLongitude = null;
